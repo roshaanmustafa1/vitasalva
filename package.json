@@ -2,6 +2,7 @@
   "dependencies": {
     "@lucide/vue": "^1.68.0",
     "@nuxtjs/i18n": "^10.6.0",
+    "@prisma/client": "^6.19.3",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "gsap": "^3.12.5",
@@ -14,8 +15,10 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.0.0",
+    "prisma": "^6.19.3",
     "shadcn-nuxt": "^2.5.1",
     "tailwindcss": "^4.0.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.2"
   },
   "name": "vitasalva",
@@ -25,7 +28,10 @@
     "dev": "nuxt dev",
     "generate": "nuxt generate",
     "postinstall": "nuxt prepare",
-    "preview": "nuxt preview"
+    "preview": "nuxt preview",
+    "db:generate": "prisma generate",
+    "db:migrate": "prisma migrate dev",
+    "db:seed": "tsx prisma/seed.ts"
   },
   "type": "module"
 }

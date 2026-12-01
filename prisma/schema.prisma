@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BookingType {
+  PRIVATE
+  COMPANY
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+}
+
+enum PaymentMethod {
+  ON_SITE
+  INVOICE
+  ONLINE
+}
+
+enum PaymentStatus {
+  OPEN
+  PAID
+  REFUNDED
+}
+
+model Location {
+  id       String          @id @default(cuid())
+  city     String
+  street   String
+  postcode String
+  phone    String?
+  active   Boolean         @default(true)
+  sessions CourseSession[]
+}
+
+model Course {
+  id            String          @id @default(cuid())
+  slug          String          @unique
+  /// Price in cents. Null = price by agreement (phone-only).
+  priceCents    Int?
+  durationUnits Int?
+  bookable      Boolean         @default(true)
+  active        Boolean         @default(true)
+  sessions      CourseSession[]
+}
+
+model CourseSession {
+  id         String    @id @default(cuid())
+  courseId   String
+  locationId String
+  startsAt   DateTime
+  endsAt     DateTime
+  capacity   Int
+  /// Overrides course price (cents) when set
+  priceCents Int?
+  active     Boolean   @default(true)
+  course     Course    @relation(fields: [courseId], references: [id])
+  location   Location  @relation(fields: [locationId], references: [id])
+  bookings   Booking[]
+
+  @@index([startsAt])
+  @@index([courseId, locationId])
+}
+
+model DiscountCode {
+  id          String    @id @default(cuid())
+  code        String    @unique
+  /// Fixed amount off per participant, in cents
+  amountCents Int
+  active      Boolean   @default(true)
+  validUntil  DateTime?
+  bookings    Booking[]
+}
+
+model Booking {
+  id              String         @id @default(cuid())
+  /// Public token for confirmation / cancel / reschedule links
+  token           String         @unique @default(cuid())
+  sessionId       String
+  type            BookingType
+  status          BookingStatus  @default(PENDING)
+  contactEmail    String
+  contactPhone    String?
+  companyName     String?
+  billingStreet   String?
+  billingPostcode String?
+  billingCity     String?
+  accidentInsurer Boolean        @default(false)
+  discountCodeId  String?
+  totalCents      Int
+  paymentMethod   PaymentMethod
+  paymentStatus   PaymentStatus  @default(OPEN)
+  createdAt       DateTime       @default(now())
+  session         CourseSession  @relation(fields: [sessionId], references: [id])
+  discountCode    DiscountCode?  @relation(fields: [discountCodeId], references: [id])
+  participants    Participant[]
+
+  @@index([sessionId])
+}
+
+model Participant {
+  id          String       @id @default(cuid())
+  bookingId   String
+  salutation  String?
+  firstName   String
+  lastName    String
+  dateOfBirth DateTime
+  booking     Booking      @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  certificate Certificate?
+}
+
+model Certificate {
+  id            String      @id @default(cuid())
+  /// Public verification code
+  code          String      @unique @default(cuid())
+  participantId String      @unique
+  issuedAt      DateTime    @default(now())
+  participant   Participant @relation(fields: [participantId], references: [id])
+}
