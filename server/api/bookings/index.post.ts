@@ -1,4 +1,7 @@
 import { prisma } from '../../lib/db'
+import { expireUnpaidOnline, newReference } from '../../lib/booking'
+import { sendBookingConfirmation } from '../../lib/mail'
+import { getUserId } from '../../lib/userAuth'
 
 interface ParticipantInput {
   salutation?: string
@@ -17,6 +20,15 @@ interface BookingInput {
   billingCity?: string
   accidentInsurer?: boolean
   discountCode?: string
+  /** Phase 2 (optional): chosen payment method. Omitted = legacy behaviour. */
+  paymentMethod?: 'ON_SITE' | 'INVOICE' | 'ONLINE'
+  locale?: 'de' | 'en'
+  /** Phase 3 (optional): insurer billing for company bookings paid by BG / BGW / BGN / Unfallkasse. */
+  insurerType?: 'BG' | 'BGW' | 'BGN' | 'UNFALLKASSE' | 'OTHER'
+  insurerMemberNumber?: string
+  contactSalutation?: string
+  contactFirstName?: string
+  contactLastName?: string
   participants: ParticipantInput[]
 }
 
@@ -42,15 +54,26 @@ export default defineEventHandler(async (event) => {
     )
       throw createError({ statusCode: 400, statusMessage: 'Invalid participant data' })
   }
-  for (const f of ['contactPhone', 'companyName', 'billingStreet', 'billingPostcode', 'billingCity', 'discountCode'] as const) {
+  for (const f of ['contactPhone', 'companyName', 'billingStreet', 'billingPostcode', 'billingCity', 'discountCode', 'insurerMemberNumber', 'contactSalutation', 'contactFirstName', 'contactLastName'] as const) {
     if (body[f] != null && typeof body[f] !== 'string')
       throw createError({ statusCode: 400, statusMessage: `Invalid ${f}` })
   }
+  if (body.insurerType != null && !['BG', 'BGW', 'BGN', 'UNFALLKASSE', 'OTHER'].includes(body.insurerType))
+    throw createError({ statusCode: 400, statusMessage: 'Invalid insurer type' })
+  if (body.paymentMethod != null && !['ON_SITE', 'INVOICE', 'ONLINE'].includes(body.paymentMethod))
+    throw createError({ statusCode: 400, statusMessage: 'Invalid payment method' })
+  if (body.paymentMethod === 'INVOICE' && body.type !== 'COMPANY')
+    throw createError({ statusCode: 400, statusMessage: 'Invoice is only available for companies' })
   if (body.type === 'COMPANY' && !body.companyName?.trim())
     throw createError({ statusCode: 400, statusMessage: 'Company name required' })
 
+  // Phase 6: attach the booking to the logged-in customer account (guest booking still works).
+  const uid = getUserId(event)
+  const userId = uid ? (await prisma.user.findUnique({ where: { id: uid }, select: { id: true } }))?.id ?? null : null
+
   const run = () => prisma.$transaction(
     async (tx) => {
+      await expireUnpaidOnline(tx)
       const session = await tx.courseSession.findFirst({
         where: { id: body.sessionId, active: true, startsAt: { gte: new Date() } },
         include: { course: true },
@@ -62,7 +85,7 @@ export default defineEventHandler(async (event) => {
         throw createError({ statusCode: 400, statusMessage: 'Course is not bookable online' })
 
       const taken = await tx.participant.count({
-        where: { booking: { sessionId: session.id, status: { not: 'CANCELLED' } } },
+        where: { booking: { sessionId: session.id, status: { not: 'CANCELLED' }, deletedAt: null } },
       })
       if (taken + people.length > session.capacity)
         throw createError({ statusCode: 409, statusMessage: 'Not enough seats left' })
@@ -73,6 +96,7 @@ export default defineEventHandler(async (event) => {
           where: {
             code: body.discountCode.trim(),
             active: true,
+            deletedAt: null,
             OR: [{ validUntil: null }, { validUntil: { gte: new Date() } }],
           },
         })
@@ -91,9 +115,19 @@ export default defineEventHandler(async (event) => {
           billingPostcode: body.billingPostcode?.trim() || null,
           billingCity: body.billingCity?.trim() || null,
           accidentInsurer: !!body.accidentInsurer,
+          insurerType: body.accidentInsurer ? (body.insurerType ?? null) : null,
+          insurerMemberNumber: body.accidentInsurer ? body.insurerMemberNumber?.trim() || null : null,
           discountCodeId: discount?.id ?? null,
           totalCents: body.accidentInsurer ? 0 : perPerson * people.length,
-          paymentMethod: body.type === 'COMPANY' ? 'INVOICE' : 'ON_SITE',
+          userId,
+          reference: newReference(),
+          locale: body.locale === 'en' ? 'en' : 'de',
+          contactSalutation: body.contactSalutation?.trim() || null,
+          contactFirstName: body.contactFirstName?.trim() || null,
+          contactLastName: body.contactLastName?.trim() || null,
+          paymentMethod: body.paymentMethod ?? (body.type === 'COMPANY' ? 'INVOICE' : 'ON_SITE'),
+          // Explicit non-online payment choices are confirmed immediately; PayPal bookings wait for capture.
+          status: body.paymentMethod && body.paymentMethod !== 'ONLINE' ? 'CONFIRMED' : 'PENDING',
           participants: {
             create: people.map((p) => ({
               salutation: p.salutation ?? null,
@@ -103,24 +137,30 @@ export default defineEventHandler(async (event) => {
             })),
           },
         },
-        select: { id: true, token: true, totalCents: true, status: true },
+        select: { id: true, token: true, reference: true, totalCents: true, status: true },
       })
     },
-    { isolationLevel: 'Serializable' },
+    { isolationLevel: 'Serializable', maxWait: 10000, timeout: 20000 },
   )
 
   // A parallel booking for the last seat makes Postgres abort one serializable
-  // transaction (P2034). Retry once (the pre-check then returns 409 if seats are gone).
-  const isConflict = (e: unknown) => (e as { code?: string })?.code === 'P2034'
-  try {
-    return await run()
-  } catch (e) {
-    if (!isConflict(e)) throw e
+  // transaction (P2034); a transaction that cannot start in time is P2028. Retry once (the pre-check then returns 409 if seats are gone).
+  const isConflict = (e: unknown) => ['P2034', 'P2028'].includes((e as { code?: string })?.code ?? '')
+  const attempt = async () => {
+    try {
+      return await run()
+    } catch (e) {
+      if (!isConflict(e)) throw e
+    }
+    try {
+      return await run()
+    } catch (e) {
+      if (isConflict(e)) throw createError({ statusCode: 409, statusMessage: 'Not enough seats left' })
+      throw e
+    }
   }
-  try {
-    return await run()
-  } catch (e) {
-    if (isConflict(e)) throw createError({ statusCode: 409, statusMessage: 'Not enough seats left' })
-    throw e
-  }
+  const booking = await attempt()
+  // Confirmation email as soon as the booking is confirmed (PayPal bookings: after capture).
+  if (booking.status === 'CONFIRMED') await sendBookingConfirmation(booking.id)
+  return booking
 })

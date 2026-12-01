@@ -13,7 +13,7 @@
             :aria-label="$t('nav.homeAria')"
           >
             <img
-              src="~/assets/images/vitasalva-emblem.png"
+              src="~/assets/images/vitasalva-emblem.webp"
               alt=""
               class="h-11 w-11 shrink-0 object-contain sm:h-12 sm:w-12"
               width="256"
@@ -94,7 +94,7 @@
             :aria-label="$t('nav.homeAria')"
           >
             <img
-              src="~/assets/images/logo-vitasalva.png"
+              src="~/assets/images/logo-vitasalva.webp"
               alt="VITASALVA – Learn to Help"
               class="h-28 w-auto rounded-2xl bg-white object-contain p-3"
               width="420"

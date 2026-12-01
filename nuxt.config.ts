@@ -19,7 +19,7 @@ export default defineNuxtConfig({
     vueI18n: './i18n.config.ts',
     detectBrowserLanguage: false,
     // TODO: replace with the real domain before launch (used for canonical + hreflang URLs)
-    baseUrl: 'https://www.vitasalva.de',
+    baseUrl: process.env.SITE_URL || 'https://www.vitasalva.de',
   },
   shadcn: {
     /**

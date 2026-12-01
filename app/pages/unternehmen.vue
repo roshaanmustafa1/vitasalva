@@ -46,6 +46,24 @@
       </div>
     </section>
 
+    <section class="border-b border-line bg-paper-deep">
+      <div class="layout-full grid gap-6 py-14 md:grid-cols-2 lg:py-16">
+        <div class="border border-line bg-white p-6">
+          <h2 class="font-display text-xl font-semibold text-pine-900">{{ $t('b2b.bg.title') }}</h2>
+          <p class="mt-3 text-sm leading-relaxed text-ink-soft">{{ $t('b2b.bg.text') }}</p>
+          <div class="mt-5 flex flex-wrap gap-3">
+            <AppButton :to="localePath('/bg-abrechnung')" size="sm">{{ $t('b2b.bg.cta') }}</AppButton>
+            <AppButton :to="localePath('/termine')" size="sm" variant="outline">{{ $t('b2b.bg.book') }}</AppButton>
+          </div>
+        </div>
+        <div class="border border-line bg-white p-6">
+          <h2 class="font-display text-xl font-semibold text-pine-900">{{ $t('b2b.voucher.title') }}</h2>
+          <p class="mt-3 text-sm leading-relaxed text-ink-soft">{{ $t('b2b.voucher.text') }}</p>
+          <p class="mt-4 text-sm font-semibold text-pine-800">{{ $t('b2b.voucher.hint') }}</p>
+        </div>
+      </div>
+    </section>
+
     <section class="border-b border-line bg-paper">
       <div class="mx-auto max-w-3xl px-5 py-16 sm:px-8 lg:py-20">
         <SectionHeading
@@ -53,70 +71,7 @@
           :title="$t('pages.unternehmen.formTitle')"
           :lead="$t('pages.unternehmen.formLead')"
         />
-        <form v-if="!sent" class="mt-10 space-y-5" @submit.prevent="sent = true">
-          <div class="grid gap-5 sm:grid-cols-2">
-            <label class="block">
-              <span class="mb-1.5 block text-sm font-semibold text-ink">{{ $t('pages.unternehmen.form.company') }}</span>
-              <input
-                v-model="form.company"
-                required
-                type="text"
-                :placeholder="$t('pages.unternehmen.form.companyPh')"
-                class="w-full rounded-sm border border-line bg-paper px-4 py-3 text-sm focus:border-signal focus:outline-none"
-              />
-            </label>
-            <label class="block">
-              <span class="mb-1.5 block text-sm font-semibold text-ink">{{ $t('pages.unternehmen.form.contactPerson') }}</span>
-              <input
-                v-model="form.name"
-                required
-                type="text"
-                :placeholder="$t('pages.unternehmen.form.namePh')"
-                class="w-full rounded-sm border border-line bg-paper px-4 py-3 text-sm focus:border-signal focus:outline-none"
-              />
-            </label>
-          </div>
-          <div class="grid gap-5 sm:grid-cols-2">
-            <label class="block">
-              <span class="mb-1.5 block text-sm font-semibold text-ink">{{ $t('pages.unternehmen.form.email') }}</span>
-              <input
-                v-model="form.email"
-                required
-                type="email"
-                :placeholder="$t('pages.unternehmen.form.emailPh')"
-                class="w-full rounded-sm border border-line bg-paper px-4 py-3 text-sm focus:border-signal focus:outline-none"
-              />
-            </label>
-            <label class="block">
-              <span class="mb-1.5 block text-sm font-semibold text-ink">{{ $t('pages.unternehmen.form.persons') }}</span>
-              <input
-                v-model.number="form.persons"
-                type="number"
-                min="1"
-                class="w-full rounded-sm border border-line bg-paper px-4 py-3 text-sm focus:border-signal focus:outline-none"
-              />
-            </label>
-          </div>
-          <label class="block">
-            <span class="mb-1.5 block text-sm font-semibold text-ink">{{ $t('pages.unternehmen.form.training') }}</span>
-            <textarea
-              v-model="form.message"
-              required
-              rows="4"
-              :placeholder="$t('pages.unternehmen.form.trainingPh')"
-              class="w-full rounded-sm border border-line bg-paper px-4 py-3 text-sm focus:border-signal focus:outline-none"
-            />
-          </label>
-          <AppButton type="submit">{{ $t('pages.unternehmen.form.submit') }}</AppButton>
-        </form>
-        <div v-else class="mt-10 border border-line bg-white p-8 text-center">
-          <CheckCircle2 class="mx-auto h-10 w-10 text-signal-deep" />
-          <h2 class="mt-4 font-display text-2xl font-semibold text-pine-900">{{ $t('pages.unternehmen.form.thanksTitle') }}</h2>
-          <p class="mx-auto mt-3 max-w-md text-sm leading-relaxed text-ink-soft">
-            {{ $t('pages.unternehmen.form.thanksText') }}
-          </p>
-          <AppButton type="button" variant="outline" class="mt-6" @click="sent = false">{{ $t('pages.unternehmen.form.sendAnother') }}</AppButton>
-        </div>
+        <EnquiryForm class="mt-10" />
       </div>
     </section>
   </div>
@@ -124,15 +79,18 @@
 
 <script setup lang="ts">
 import { Building2, CheckCircle2, MapPin, Users } from '@lucide/vue'
+import { useLocalePath } from '#i18n'
 import { useI18n } from 'vue-i18n'
 import { usePageSeo } from '~/composables/usePageSeo'
 import { useReveal } from '~/composables/useReveal'
 import { resolveTm } from '~/composables/useSiteData'
+import EnquiryForm from '~/components/b2b/EnquiryForm.vue'
 
 useReveal()
 usePageSeo('meta.titles.unternehmen', 'meta.descriptions.unternehmen')
 
 const { tm, rt } = useI18n()
+const localePath = useLocalePath()
 
 const offerIcons = [MapPin, Users, Building2, CheckCircle2]
 
@@ -145,6 +103,4 @@ const offers = computed(() =>
 
 const steps = computed(() => resolveTm<{ title: string, text: string }[]>(tm('pages.unternehmen.steps'), rt) || [])
 
-const form = reactive({ company: '', name: '', email: '', persons: 10, message: '' })
-const sent = ref(false)
 </script>

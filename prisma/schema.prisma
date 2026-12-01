@@ -24,6 +24,19 @@ enum PaymentMethod {
   ONLINE
 }
 
+enum InsurerType {
+  BG
+  BGW
+  BGN
+  UNFALLKASSE
+  OTHER
+}
+
+enum EnquiryKind {
+  INHOUSE
+  VOUCHER
+}
+
 enum PaymentStatus {
   OPEN
   PAID
@@ -47,6 +60,12 @@ model Course {
   priceCents    Int?
   durationUnits Int?
   bookable      Boolean         @default(true)
+  sortOrder     Int             @default(0)
+  /// Optional own titles/blurbs (DE/EN). When set they win over the i18n copy; seeded courses use i18n.
+  titleDe       String?
+  titleEn       String?
+  blurbDe       String?
+  blurbEn       String?
   active        Boolean         @default(true)
   sessions      CourseSession[]
 }
@@ -76,6 +95,8 @@ model DiscountCode {
   amountCents Int
   active      Boolean   @default(true)
   validUntil  DateTime?
+  /// Soft delete (admin Trash)
+  deletedAt   DateTime?
   bookings    Booking[]
 }
 
@@ -83,26 +104,40 @@ model Booking {
   id              String         @id @default(cuid())
   /// Public token for confirmation / cancel / reschedule links
   token           String         @unique @default(cuid())
+  /// Human-readable booking reference shown to the customer (e.g. VS-7K2M9QXD)
+  reference       String?        @unique
+  locale          String         @default("de")
   sessionId       String
   type            BookingType
   status          BookingStatus  @default(PENDING)
   contactEmail    String
+  contactSalutation String?
+  contactFirstName  String?
+  contactLastName   String?
   contactPhone    String?
   companyName     String?
   billingStreet   String?
   billingPostcode String?
   billingCity     String?
   accidentInsurer Boolean        @default(false)
+  insurerType     InsurerType?
+  insurerMemberNumber String?
   discountCodeId  String?
+  userId          String?
+  /// Soft delete (admin Trash). Trashed bookings are hidden and do not count toward capacity.
+  deletedAt       DateTime?
   totalCents      Int
   paymentMethod   PaymentMethod
   paymentStatus   PaymentStatus  @default(OPEN)
+  paypalOrderId   String?
   createdAt       DateTime       @default(now())
   session         CourseSession  @relation(fields: [sessionId], references: [id])
   discountCode    DiscountCode?  @relation(fields: [discountCodeId], references: [id])
+  user            User?          @relation(fields: [userId], references: [id])
   participants    Participant[]
 
   @@index([sessionId])
+  @@index([userId])
 }
 
 model Participant {
@@ -122,5 +157,64 @@ model Certificate {
   code          String      @unique @default(cuid())
   participantId String      @unique
   issuedAt      DateTime    @default(now())
+  /// Snapshot of the holder at issue time: later participant edits must not change an issued certificate.
+  holderFirstName   String?
+  holderLastName    String?
+  holderDateOfBirth DateTime?
   participant   Participant @relation(fields: [participantId], references: [id])
+}
+
+/// B2B enquiries: in-house training and school/daycare voucher (Unfallkasse) requests
+model Enquiry {
+  id              String       @id @default(cuid())
+  kind            EnquiryKind
+  organisation    String
+  /// SCHOOL | DAYCARE | OTHER (voucher enquiries)
+  institutionType String?
+  insurerType     InsurerType?
+  contactName     String
+  email           String
+  phone           String?
+  participants    Int?
+  courseSlug      String?
+  location        String?
+  preferredDate   String?
+  message         String
+  locale          String       @default("de")
+  status          String       @default("NEW")
+  createdAt       DateTime     @default(now())
+  /// Soft delete (admin Trash)
+  deletedAt       DateTime?
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  createdAt    DateTime @default(now())
+}
+
+/// Optional customer account (guest booking stays possible)
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  createdAt    DateTime  @default(now())
+  bookings     Booking[]
+}
+
+/// Admin action log (bookings). No foreign keys on purpose: entries must survive a permanent booking delete.
+model AuditLog {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  adminEmail String
+  action     String
+  bookingId  String?
+  reference  String?
+  details    String?
+
+  @@index([at])
+  @@index([bookingId])
 }

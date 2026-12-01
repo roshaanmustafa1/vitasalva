@@ -22,6 +22,8 @@
               class="hero-photo absolute inset-0 -z-20 h-full w-full object-cover lg:left-auto lg:w-[54%]"
               :style="{ objectPosition: slide.position }"
               :loading="i === 0 ? 'eager' : 'lazy'"
+              :fetchpriority="i === 0 ? 'high' : 'auto'"
+              decoding="async"
             />
             <div class="hero-fade absolute inset-0 -z-10" aria-hidden="true" />
 
